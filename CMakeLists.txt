@@ -19,6 +19,7 @@ function(vsdbg_proxy_common_options target)
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
         "${CMAKE_CURRENT_SOURCE_DIR}/third_party"
     )
+    target_link_options(${target} PRIVATE -static)
 endfunction()
 
 add_executable(vsdbg-proxy
@@ -29,7 +30,7 @@ add_executable(vsdbg-proxy
     src/platform_win32.cc
 )
 vsdbg_proxy_common_options(vsdbg-proxy)
-target_link_options(vsdbg-proxy PRIVATE -municode -static)
+target_link_options(vsdbg-proxy PRIVATE -municode)
 
 install(TARGETS vsdbg-proxy RUNTIME DESTINATION .)
 
@@ -48,6 +49,7 @@ add_test(NAME handshake_unit COMMAND vsdbg-proxy-tests)
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     add_executable(vsdbg-proxy-fixture tests/fixture/main.cpp)
+    vsdbg_proxy_common_options(vsdbg-proxy-fixture)
     target_compile_options(vsdbg-proxy-fixture PRIVATE -g -gcodeview -O0)
     target_link_options(vsdbg-proxy-fixture PRIVATE -fuse-ld=lld
         "-Wl,--pdb=${CMAKE_CURRENT_BINARY_DIR}/vsdbg-proxy-fixture.pdb")
