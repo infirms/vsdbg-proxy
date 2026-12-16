@@ -26,7 +26,13 @@ jobs:
           "$env:USERPROFILE\scoop\shims" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Install toolchain
-        run: scoop install main/mingw-mstorsjo-llvm-ucrt main/cmake main/ninja
+        id: toolchain
+        run: |
+          scoop install main/mingw-mstorsjo-llvm-ucrt main/cmake main/ninja
+          $prefix = scoop prefix mingw-mstorsjo-llvm-ucrt | Select-Object -First 1
+          $clang = Join-Path $prefix "bin\clang++.exe"
+          if (-not (Test-Path -LiteralPath $clang)) { throw "Scoop clang++ not found: $clang" }
+          "clang=$clang" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Download cpptools
         id: cpptools
@@ -43,7 +49,7 @@ jobs:
           "vsdbg=$vsdbg" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Configure
-        run: cmake --preset release -DVSDBG_PROXY_VSDBG_EXE="${{ steps.cpptools.outputs.vsdbg }}"
+        run: cmake --preset release -DCMAKE_CXX_COMPILER="${{ steps.toolchain.outputs.clang }}" -DVSDBG_PROXY_VSDBG_EXE="${{ steps.cpptools.outputs.vsdbg }}"
 
       - name: Build
         run: cmake --build --preset release
