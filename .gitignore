@@ -1,0 +1,5 @@
+build/
+cpptools-windows-x64/
+cpptools.zip
+dist/
+__pycache__/

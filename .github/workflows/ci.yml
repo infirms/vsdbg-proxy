@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Scoop
+        run: |
+          Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser -Force
+          Invoke-Expression "& { $(Invoke-RestMethod -Uri https://get.scoop.sh) } -RunAsAdmin"
+          "$env:USERPROFILE\scoop\shims" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Install toolchain
+        run: scoop install main/mingw-mstorsjo-llvm-ucrt main/cmake main/ninja
+
+      - name: Download cpptools
+        id: cpptools
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          $headers = @{ Authorization = "Bearer $env:GITHUB_TOKEN" }
+          $release = Invoke-RestMethod -Headers $headers https://api.github.com/repos/microsoft/vscode-cpptools/releases/latest
+          $asset = $release.assets | Where-Object { $_.name -eq "cpptools-windows-x64.vsix" } | Select-Object -First 1
+          if (-not $asset) { throw "cpptools-windows-x64.vsix not found" }
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile cpptools.zip
+          Expand-Archive -Path cpptools.zip -DestinationPath cpptools-windows-x64
+          $vsdbg = (Resolve-Path "cpptools-windows-x64/extension/debugAdapters/vsdbg/bin/vsdbg.exe").Path
+          "vsdbg=$vsdbg" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Configure
+        run: cmake --preset release -DVSDBG_PROXY_VSDBG_EXE="${{ steps.cpptools.outputs.vsdbg }}"
+
+      - name: Build
+        run: cmake --build --preset release
+
+      - name: Test
+        run: ctest --preset release
+
+      - name: Package
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item build/release/vsdbg-proxy.exe dist/vsdbg-proxy.exe
+          Compress-Archive -Path dist/vsdbg-proxy.exe -DestinationPath dist/vsdbg-proxy-windows-x64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
